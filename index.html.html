@@ -1484,7 +1484,7 @@
     <div class="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-blush-200 p-6 sm:p-7 space-y-5">
       <div class="flex items-center justify-between border-b border-blush-100 pb-3">
         <div>
-          <h3 class="font-serif text-2xl font-bold text-twilight-900">Hazır Siteyi İndir</h3>
+          <h3 class="font-serif text-2xl font-bold text-twilight-900">Hazır Siteyi İndir <span class="text-xs font-sans font-semibold text-blush-500 align-middle">v2.2</span></h3>
           <p class="text-xs text-twilight-700/75 mt-0.5">Tüm yazılar, fotoğraflar, stickerlar, avatarlar ve ayarlar tek bir kalıcı dosyaya gömülür.</p>
         </div>
         <button id="closeExportModalBtn" type="button" class="p-2 rounded-full hover:bg-blush-100 text-twilight-700 transition" aria-label="Kapat">
@@ -1550,13 +1550,20 @@
 
         <p id="exportStatusNote" class="hidden text-xs font-medium text-center text-blush-600 bg-blush-50 rounded-xl px-3 py-2"></p>
 
-        <!-- Direct Ready-to-Tap Download Link (Fixes iPad Safari WebKitBlobResource Error) -->
+        <!-- Direct Data-URI Download & Copy Code Box (Zero blob: URL -> Zero WebKitBlobResource Error!) -->
         <div id="readyDownloadBox" class="hidden rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center space-y-2.5">
           <p id="readyDownloadSummary" class="text-xs font-semibold text-emerald-900">Dosyan indirmeye hazır!</p>
-          <a id="readyDownloadLink" href="#" download="index.html" class="inline-flex items-center justify-center gap-2 w-full py-3 px-5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition shadow-md">
-            <i data-lucide="download" class="w-4 h-4"></i>
-            <span id="readyDownloadLinkText">Dokun ve Kaydet (index.html)</span>
-          </a>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <a id="readyDownloadLink" href="#" download="index.html" class="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition shadow-sm">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span id="readyDownloadLinkText">Dokun ve İndir</span>
+            </a>
+            <button id="copyExportContentBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-full bg-twilight-900 hover:bg-twilight-700 text-white text-xs sm:text-sm font-bold transition shadow-sm">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+              <span id="copyExportBtnText">Kodu Kopyala</span>
+            </button>
+          </div>
+          <p class="text-[11px] text-emerald-800/80">İndirme çalışmazsa “Kodu Kopyala” deyip GitHub’da index.html içine yapıştırabilirsin.</p>
         </div>
 
         <div class="flex items-center justify-end gap-2 pt-1">
@@ -5371,35 +5378,59 @@
         renderStickers();
       }
 
-      let activeDownloadBlobUrl = null;
+      let lastExportContent = '';
 
       function presentDirectDownload(content, filename, summaryText) {
-        if (activeDownloadBlobUrl) {
-          try { URL.revokeObjectURL(activeDownloadBlobUrl); } catch (_) {}
-        }
-        // application/octet-stream forces iPad Safari to DOWNLOAD instead of opening blob as a page!
-        const blob = new Blob([content], { type: 'application/octet-stream' });
-        activeDownloadBlobUrl = URL.createObjectURL(blob);
-
+        lastExportContent = content;
         const box = document.getElementById('readyDownloadBox');
         const link = document.getElementById('readyDownloadLink');
         const linkText = document.getElementById('readyDownloadLinkText');
         const summary = document.getElementById('readyDownloadSummary');
 
-        link.href = activeDownloadBlobUrl;
-        link.setAttribute('download', filename);
-        linkText.textContent = `Dokun ve İndir (${filename})`;
-        summary.textContent = summaryText;
-        box.classList.remove('hidden');
-        if (window.lucide) lucide.createIcons();
+        // Convert to data:application/octet-stream;base64 URI — ZERO blob: URL, impossible to hit WebKitBlobResource error!
+        const blob = new Blob([content], { type: 'application/octet-stream' });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUri = typeof reader.result === 'string' ? reader.result : '';
+          link.href = dataUri;
+          link.setAttribute('download', filename);
+          linkText.textContent = `Dokun ve İndir (${filename})`;
+          summary.textContent = summaryText;
+          box.classList.remove('hidden');
+          if (window.lucide) lucide.createIcons();
 
-        // Auto-trigger on desktop only; on iPad/iPhone let user tap the green button directly (100% WebKit-safe!)
-        const ua = navigator.userAgent || '';
-        const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-        if (!isIOS) {
-          link.click();
-        }
+          const ua = navigator.userAgent || '';
+          const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+          if (!isIOS) {
+            link.click();
+          }
+        };
+        reader.readAsDataURL(blob);
       }
+
+      document.getElementById('copyExportContentBtn').addEventListener('click', async () => {
+        if (!lastExportContent) return;
+        const txtEl = document.getElementById('copyExportBtnText');
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(lastExportContent);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = lastExportContent;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          txtEl.textContent = 'Kopyalandı ✓';
+          showToast('Panoya kopyalandı! GitHub’a yapıştırabilirsin ✓');
+          setTimeout(() => { txtEl.textContent = 'Kodu Kopyala'; }, 2500);
+        } catch (e) {
+          showToast('Kopyalanamadı — lütfen Dokun ve İndir butonunu kullan');
+        }
+      });
 
       // Backup & Restore JSON handlers
       document.getElementById('exportBackupJsonBtn').addEventListener('click', async () => {
